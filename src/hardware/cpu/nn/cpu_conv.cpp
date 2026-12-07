@@ -9,6 +9,7 @@
 
 #include <cstdio>      /* printf, scanf, NULL */
 #include <cstdlib>     /* malloc, free, rand */
+#include <cstring>
 #include <iostream>
 #include <sys/time.h>
 
@@ -34,6 +35,9 @@ int id_write_output = 0;
 #define FLOATS_PER_BEAT   16
 #define BEAT_BYTES        64
 #define KERNEL            3
+
+static_assert(BEAT_BYTES == FLOATS_PER_BEAT * sizeof(float),
+              "A beat must hold exactly FLOATS_PER_BEAT floats");
 
 /* ------------------------------------------------------------------ */
 /* Beat pack/unpack helpers                                           */
@@ -462,33 +466,22 @@ if (D->K->shape[2] == 3 && D->K->shape[3] == 3 && D->padrt == 1 && D->padcr == 1
   uint8_t *out_buf = (uint8_t *)ubuf_create(out_sz, 0);
   assert(out_buf); uint64_t out_phys = ubuf_get_phys(out_buf); assert(out_phys);
 
-  memset(img_buf, 0, img_sz);
-  memset(wb_buf,  0, wb_sz);
-
-  /* Sentinel fill so we can detect "IP never wrote here". */
-  for (size_t i = 0; i < out_sz / BEAT_BYTES; i++)
-      for (int k = 0; k < FLOATS_PER_BEAT; k++)
-          pack_float(out_buf + i * BEAT_BYTES, k, -999.0f);
-
   printf(" done.\n");
 
   /* -------------------------------------------------------------- */
   /* [2] Pack image into beats (row-major, 16 floats/beat)          */
   /* -------------------------------------------------------------- */
   printf("\n[2] Packing image...");
-  for (int ic = 0; ic < in_ch; ic++) {
-      for (int r = 0; r < img_dim; r++) {
-          int beat_idx = ic * img_dim * beats_per_row + r * beats_per_row;
-          for (int b = 0; b < beats_per_row; b++) {
-              uint8_t *beat = img_buf + (size_t)(beat_idx + b) * BEAT_BYTES;
-              for (int k = 0; k < FLOATS_PER_BEAT; k++) {
-                  int col = b * FLOATS_PER_BEAT + k;
-                  float v = 0.0f;
-                  if (col < img_dim)
-                      v = img_ref[((size_t)ic * img_dim + r) * img_dim + col];
-                  pack_float(beat, k, v);
-              }
-          }
+  const size_t row_count = static_cast<size_t>(in_ch) * img_dim;
+  const size_t row_bytes = static_cast<size_t>(img_dim) * sizeof(float);
+  const size_t row_stride = static_cast<size_t>(beats_per_row) * BEAT_BYTES;
+  if (row_bytes == row_stride) {
+      std::memcpy(img_buf, img_ref, img_sz);
+  } else {
+      for (size_t row = 0; row < row_count; ++row) {
+          uint8_t *dst = img_buf + row * row_stride;
+          std::memcpy(dst, img_ref + row * img_dim, row_bytes);
+          std::memset(dst + row_bytes, 0, row_stride - row_bytes);
       }
   }
   printf(" done.\n");
@@ -497,23 +490,13 @@ if (D->K->shape[2] == 3 && D->K->shape[3] == 3 && D->padrt == 1 && D->padcr == 1
   /* [3] Pack weights + bias                                        */
   /* -------------------------------------------------------------- */
   printf("[3] Packing weights + bias...");
-  {
-      for (int b = 0; b < w_beats; b++) {
-          uint8_t *beat = wb_buf + (size_t)b * BEAT_BYTES;
-          for (int k = 0; k < FLOATS_PER_BEAT; k++) {
-              int fi = b * FLOATS_PER_BEAT + k;
-              pack_float(beat, k, (fi < total_w_floats) ? weights_ref[fi] : 0.0f);
-          }
-      }
-
-      for (int b = 0; b < bias_beats; b++) {
-          uint8_t *beat = wb_buf + (size_t)(w_beats + b) * BEAT_BYTES;
-          for (int k = 0; k < FLOATS_PER_BEAT; k++) {
-              int oc = b * FLOATS_PER_BEAT + k;
-              pack_float(beat, k, (oc < out_ch) ? bias_ref[oc] : 0.0f);
-          }
-      }
-  }
+  const size_t weights_bytes = static_cast<size_t>(total_w_floats) * sizeof(float);
+  const size_t bias_offset = static_cast<size_t>(w_beats) * BEAT_BYTES;
+  const size_t bias_bytes = static_cast<size_t>(out_ch) * sizeof(float);
+  std::memcpy(wb_buf, weights_ref, weights_bytes);
+  std::memset(wb_buf + weights_bytes, 0, bias_offset - weights_bytes);
+  std::memcpy(wb_buf + bias_offset, bias_ref, bias_bytes);
+  std::memset(wb_buf + bias_offset + bias_bytes, 0, wb_sz - bias_offset - bias_bytes);
   printf(" done.\n");
 
   int ret = ubuf_sync();
