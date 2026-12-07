@@ -16,7 +16,7 @@ SET(USE_RISCV OFF)
 SET(USE_CUDA OFF)
 SET(USE_CUDNN OFF)
 SET(USE_FPGA OFF)
-SET(USE_PROTOBUF ON)
+SET(USE_PROTOBUF OFF)
 
 # Device specific setup
 string(TOUPPER ${BUILD_TARGET} BUILD_TARGET)  # Detect cpu, Cpu, CPU,...
@@ -136,63 +136,35 @@ endif()
 
 # PROTOBUF ***************************************
 # Find libraries (need absolute paths)
-find_library(Protobuf_LIBRARY NAMES protobuf libprotobuf HINTS ${Protobuf_ROOT} PATHS ${Protobuf_ROOT} PATH_SUFFIXES "lib" "lib64")
-find_library(Protobuf_LIBRARY_DEBUG NAMES protobufd libprotobufd HINTS ${Protobuf_ROOT} PATHS ${Protobuf_ROOT} PATH_SUFFIXES "lib" "lib64")
-find_library(Protobuf_LIBRARY_RELEASE NAMES protobuf libprotobuf HINTS ${Protobuf_ROOT} PATHS ${Protobuf_ROOT} PATH_SUFFIXES "lib" "lib64")
+#find_library(Protobuf_LIBRARY NAMES protobuf libprotobuf HINTS ${Protobuf_ROOT} PATHS ${Protobuf_ROOT} PATH_SUFFIXES "lib" "lib64")
+#find_library(Protobuf_LIBRARY_DEBUG NAMES protobufd libprotobufd HINTS ${Protobuf_ROOT} PATHS ${Protobuf_ROOT} PATH_SUFFIXES "lib" "lib64")
+#find_library(Protobuf_LIBRARY_RELEASE NAMES protobuf libprotobuf HINTS ${Protobuf_ROOT} PATHS ${Protobuf_ROOT} PATH_SUFFIXES "lib" "lib64")
 
 # Add extra files
-target_sources(${PROJECT_NAME} PRIVATE ${ONNX_FILES})
+#target_sources(${PROJECT_NAME} PRIVATE ${ONNX_FILES})
 
 # Add includes
-target_include_directories(${PROJECT_NAME} PRIVATE ${Protobuf_INCLUDE_DIRS})
+#target_include_directories(${PROJECT_NAME} PRIVATE ${Protobuf_INCLUDE_DIRS})
 
-# Add libraries
-target_link_libraries(${PROJECT_NAME} PRIVATE ${Protobuf_LIBRARY})
+# Necesario para incluir libm y libg estaticamente
+set_target_properties(${PROJECT_NAME} PROPERTIES LINK_SEARCH_START_STATIC ON)
+set_target_properties(${PROJECT_NAME} PROPERTIES LINK_SEARCH_END_STATIC ON)
 
-SET(USE_PROTOBUF ON)
+# Add libraries 
+target_link_libraries(${PROJECT_NAME} -static -static-libgcc -static-libstdc++)
+
+# Desactivar uso de Protobuf
+SET(USE_PROTOBUF OFF)
+SET(USE_PROTOBUF OFF PARENT_SCOPE)
 
 # EIGEN ***************************************
 # Add includes
 target_include_directories(${PROJECT_NAME} PUBLIC ${EIGEN3_INCLUDE_DIR})
 
 # OpenMP ***************************************
-if(BUILD_OPENMP)
-    # find_package does not support Clang on Windows
-    if (WIN32 AND CMAKE_RC_COMPILER STREQUAL "llvm-rc")
-        set(OpenMP_CXX_FLAGS "-Xclang -fopenmp")
-        set(OpenMP_C_FLAGS "-Xclang -fopenmp")
-
-        # Tell CMake where to find the OpenMP libraries.
-        get_filename_component(OpenMP_BIN_DIR ${CMAKE_CXX_COMPILER_AR} DIRECTORY)
-        get_filename_component(OpenMP_DIR ${OpenMP_BIN_DIR} DIRECTORY)
-        target_link_directories(${PROJECT_NAME} PUBLIC "${OpenMP_DIR}/lib")  # "The command will apply only to targets created after it is called."
-        target_link_libraries(${PROJECT_NAME} PUBLIC libomp libiomp5md)
-
-#        find_library(OMP_LIBRARY libomp)
-#        find_library(OMP5MD_LIBRARY libiomp5md)
-#        target_link_libraries(${PROJECT_NAME} PUBLIC ${OMP_LIBRARY} ${OMP5MD_LIBRARY})
-
-    else()
-        find_package(OpenMP)
-        if(OpenMP_CXX_FOUND)
-            # OpenMP added through a flag (OpenMP_CXX_FLAGS=="-fopenmp")
-            SET(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${OpenMP_C_FLAGS}")
-            SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${OpenMP_CXX_FLAGS}")
-
-            if(${OpenMP_CXX_VERSION_MAJOR})
-                set(OpenMP_VERSION_MAJOR ${OpenMP_CXX_VERSION_MAJOR} CACHE INTERNAL "" FORCE)
-            endif()
-            target_compile_definitions(${PROJECT_NAME} PUBLIC OpenMP_VERSION_MAJOR=${OpenMP_VERSION_MAJOR})
-
-            set(OMP_CANCELLATION true)  # https://www.openmp.org/spec-html/5.0/openmpse59.html
-            SET(USE_OPENMP ON) # Local's scope
-        else()
-            message(WARNING "OpenMP not found but requested during compilation. (Falling back to: '-D BUILD_OPENMP=OFF')\n\
-            Hint: Use a compiler with OpenMP support using: '-D CMAKE_CXX_COMPILER=path'")
-        endif()
-    endif()
-endif()
-SET(USE_OPENMP ${USE_OPENMP} PARENT_SCOPE)  # Parent's scope
+# Desactivar uso de OpenMP para reducir dependencias
+SET(USE_OPENMP OFF)
+SET(USE_OPENMP OFF PARENT_SCOPE)  # Parent's scope
 
 
 # CUDA ***************************************

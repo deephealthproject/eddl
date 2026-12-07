@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <numeric>
 #include <float.h>
-#include <omp.h>
+//#include <omp.h>
 
 int num_instances[_NUM_CPU_FUNCS];
 float mb_memory_needed;
